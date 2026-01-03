@@ -1,0 +1,184 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// User management
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String    // bcrypt hashed
+  name          String
+  role          Role      @default(VIEWER)
+  emailVerified DateTime?
+  resetToken    String?
+  resetExpires  DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  profile       Profile?
+  posts         Post[]
+  notes         Note[]
+  sessions      Session[]
+}
+
+enum Role {
+  ADMIN
+  EDITOR
+  CONTRIBUTOR
+  VIEWER
+}
+
+// Auth sessions
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+}
+
+// Scholar profile (singleton for main user, but extensible)
+model Profile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  occupation  String
+  bio         Json     // {en: string, fr: string}
+  skills      String[]
+  socialLinks Json     // [{platform: string, url: string, icon: string}]
+  avatarUrl   String?
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Publications from Google Scholar
+model Publication {
+  id               String             @id @default(cuid())
+  title            String
+  authors          String[]
+  year             Int
+  venue            String
+  abstract         String             @db.Text
+  doi              String?
+  citationCount    Int?
+  scholarId        String?            // Google Scholar ID
+  bibtex           String?            @db.Text
+  pdfUrl           String?
+  tags             String[]
+  importedAt       DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  summaries        LiteratureSummary[]
+  linkedNotes      Note[]             @relation("NotePublications")
+
+  @@index([year])
+  @@index([doi])
+}
+
+// Blog posts (bilingual)
+model Post {
+  id          String      @id @default(cuid())
+  slug        String      @unique
+  titleEn     String?
+  titleFr     String?
+  contentEn   String?     @db.Text
+  contentFr   String?     @db.Text
+  language    Language    @default(EN)
+  status      PostStatus  @default(DRAFT)
+  authorId    String
+  tags        String[]
+  views       Int         @default(0)
+  createdAt   DateTime    @default(now())
+  publishedAt DateTime?
+  updatedAt   DateTime    @updatedAt
+
+  author      User        @relation(fields: [authorId], references: [id])
+  linkedNotes Note[]      @relation("NotePosts")
+
+  @@index([slug])
+  @@index([status])
+  @@index([authorId])
+}
+
+enum Language {
+  EN
+  FR
+}
+
+enum PostStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+// Literature mining summaries
+model LiteratureSummary {
+  id            String   @id @default(cuid())
+  publicationId String?
+  doi           String?
+  title         String
+  abstract      String   @db.Text
+  summary       String   @db.Text
+  keyPoints     String[]
+  methods       String[]
+  datasets      String[]
+  metrics       String[]
+  limitations   String[]
+  relatedLinks  Json     // [{text: string, url: string}]
+  tags          String[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  publication   Publication? @relation(fields: [publicationId], references: [id])
+
+  @@index([publicationId])
+  @@index([doi])
+}
+
+// Signal Notebook
+model Note {
+  id                  String     @id @default(cuid())
+  title               String
+  content             String     @db.Text // Markdown
+  tags                String[]
+  visibility          Visibility @default(PRIVATE)
+  userId              String
+  attachments         Json       // [{name: string, url: string, size: number, type: string}]
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  user                User          @relation(fields: [userId], references: [id])
+  linkedPublications  Publication[] @relation("NotePublications")
+  linkedPosts         Post[]        @relation("NotePosts")
+
+  @@index([userId])
+  @@index([visibility])
+}
+
+enum Visibility {
+  PRIVATE
+  PUBLIC_HIGHLIGHT
+}
+
+// Site statistics
+model SiteStats {
+  id             String   @id @default(cuid())
+  date           DateTime @unique @default(now())
+  totalViews     Int      @default(0)
+  uniqueVisitors Int      @default(0)
+  postViews      Json     // {postId: count}
+}
